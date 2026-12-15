@@ -78,9 +78,6 @@ pub fn compute_grid_with_padding(
         };
     }
 
-    const MIN_CELL_WIDTH: f32 = 160.0;
-    const MIN_CELL_HEIGHT: f32 = 120.0;
-
     let n = window_count as f32;
 
     // Target columns: ceil(sqrt(N)) gives the natural square grid.
@@ -128,10 +125,15 @@ pub fn compute_grid_with_padding(
     }
 }
 
+/// Smallest cell width the grid layout aims for.
+const MIN_CELL_WIDTH: f32 = 160.0;
+/// Smallest cell height the grid layout aims for.
+const MIN_CELL_HEIGHT: f32 = 120.0;
+
 /// Number of minimum-size (160x120) cells that fit in the area, at least 1.
 pub fn page_capacity(area_width: f32, area_height: f32, padding: f32) -> usize {
-    let cols = ((area_width - padding) / (160.0 + padding)).floor().max(0.0) as usize;
-    let rows = ((area_height - padding) / (120.0 + padding)).floor().max(0.0) as usize;
+    let cols = ((area_width - padding) / (MIN_CELL_WIDTH + padding)).floor().max(0.0) as usize;
+    let rows = ((area_height - padding) / (MIN_CELL_HEIGHT + padding)).floor().max(0.0) as usize;
     (cols * rows).max(1)
 }
 

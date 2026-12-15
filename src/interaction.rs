@@ -6,11 +6,11 @@ use std::ops::Range;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_1, VK_2, VK_3, VK_4, VK_5, VK_6, VK_7, VK_8, VK_9, VK_A, VK_CONTROL,
-    VK_ESCAPE, VK_LEFT, VK_LWIN, VK_MENU, VK_RETURN, VK_RIGHT, VK_RWIN, VK_SHIFT, VK_SPACE, VK_Z,
+    VK_ESCAPE, VK_LWIN, VK_MENU, VK_RETURN, VK_RWIN, VK_SHIFT, VK_SPACE, VK_Z,
 };
-// VK_0 is used only in tests
+// VK_0, VK_LEFT and VK_RIGHT are used only in tests
 #[cfg(test)]
-use windows::Win32::UI::Input::KeyboardAndMouse::VK_0;
+use windows::Win32::UI::Input::KeyboardAndMouse::{VK_0, VK_LEFT, VK_RIGHT};
 
 /// Physical modifier key state, read once via `GetAsyncKeyState` in `handle_key_down`
 /// and threaded down as plain data so everything below stays Win32-free and testable.
@@ -363,9 +363,9 @@ fn handle_key_down_with_modifiers(
 
     // Left/Right arrows change page (grid overlay only). Placed after the Confirm and
     // Dismiss bindings so an arrow key the user rebinds to either keeps that meaning.
-    if vk_code == VK_RIGHT.0 as u32 || vk_code == VK_LEFT.0 as u32 {
+    if vk_code == crate::keycodes::VK_RIGHT || vk_code == crate::keycodes::VK_LEFT {
         if matches!(state, OverlayState::Active { .. }) {
-            return if vk_code == VK_RIGHT.0 as u32 {
+            return if vk_code == crate::keycodes::VK_RIGHT {
                 KeyAction::NextPage
             } else {
                 KeyAction::PrevPage

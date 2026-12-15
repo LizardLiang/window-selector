@@ -81,7 +81,7 @@ mod tests {
     }
 
     #[test]
-    fn page_range_partial_last_page_partial_last_page() {
+    fn page_range_partial_last_page() {
         // Partial last page: 128 windows, page 5 (index 4) holds 24.
         assert_eq!(pager_at(0, 26).page_range(128), 0..26);
         assert_eq!(pager_at(1, 26).page_range(128), 26..52);
@@ -92,14 +92,14 @@ mod tests {
     }
 
     #[test]
-    fn next_page_wraps_next_page_wraps() {
+    fn next_page_wraps() {
         let p = pager_at(4, 26);
         assert_eq!(p.next_target(128), Some(0));
         assert_eq!(pager_at(1, 26).next_target(128), Some(2));
     }
 
     #[test]
-    fn previous_page_wraps_previous_page_wraps() {
+    fn previous_page_wraps() {
         let p = pager_at(0, 26);
         assert_eq!(p.prev_target(128), Some(4));
         assert_eq!(pager_at(3, 26).prev_target(128), Some(2));
