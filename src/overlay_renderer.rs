@@ -16,7 +16,8 @@ use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
     DWRITE_FONT_WEIGHT_REGULAR, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
+    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_WORD_WRAPPING_WRAP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClientRect, GetSystemMetrics, GetWindowRect, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
@@ -70,8 +71,14 @@ const QUICK_LIST_LETTER_WIDTH: f32 = 18.0;
 const QUICK_LIST_PILL_RADIUS: f32 = 4.0;
 /// Size of the number tag badge (square) in the quick list.
 const QUICK_LIST_TAG_SIZE: f32 = 16.0;
-/// Width reserved at the right end of the bar for the page indicator.
+/// Width reserved at the right end of the bar for the page indicator at 100% scaling.
 const QUICK_LIST_PAGE_INDICATOR_WIDTH: f32 = 130.0;
+
+/// Indicator width in physical pixels. The text format scales with the DPI, so the
+/// reserved width scales with it too.
+fn page_indicator_width(dpi_scale: f32) -> f32 {
+    QUICK_LIST_PAGE_INDICATOR_WIDTH * dpi_scale
+}
 /// Separator bar between grid area and quick list.
 const QUICK_LIST_SEPARATOR_HEIGHT: f32 = 1.0;
 
@@ -558,15 +565,16 @@ impl OverlayRenderer {
             // Page indicator "< n / m >" at the right end; entries stop before it.
             let mut entries_right = area_width;
             if let Some(indicator_text) = crate::paging::page_indicator_text(page, page_count) {
-                let indicator_w = QUICK_LIST_PAGE_INDICATOR_WIDTH;
+                let indicator_w = page_indicator_width(self.dpi_scale);
                 entries_right = area_width - indicator_w;
-                let indicator: Vec<u16> = indicator_text
-                    .encode_utf16()
-                    .collect();
+                let indicator: Vec<u16> = indicator_text.encode_utf16().collect();
                 let indicator_rect =
                     d2d_rect(entries_right, bar_top, area_width - entry_pad_x, area_height);
                 self.quick_list_format
                     .SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING)
+                    .ok();
+                self.quick_list_format
+                    .SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)
                     .ok();
                 self.render_target.DrawText(
                     &indicator,
@@ -578,6 +586,9 @@ impl OverlayRenderer {
                 );
                 self.quick_list_format
                     .SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING)
+                    .ok();
+                self.quick_list_format
+                    .SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)
                     .ok();
             }
 
@@ -1044,14 +1055,12 @@ fn calculate_label_positions_visible_region(
             let dx = cx - ideal_x;
             let dy = cy - ideal_y;
             let dist_sq = dx * dx + dy * dy;
-            if best.map_or(true, |(_, _, bd)| dist_sq < bd) {
+            if best.is_none_or(|(_, _, bd)| dist_sq < bd) {
                 best = Some((cx, cy, dist_sq));
             }
         }
 
-        // Fallback: no visible rectangle is large enough to hold the label — use the
-        // largest visible region and clamp. This may still land mid-window, but it
-        // is the only visible spot for a heavily occluded window.
+        // Fallback: no visible rectangle is large enough to hold the label.
         let (label_x, label_y) = match best {
             Some((x, y, _)) => (x, y),
             None => {
@@ -1075,4 +1084,20 @@ fn calculate_label_positions_visible_region(
     }
 
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_indicator_width_grows_with_dpi_scale() {
+        let w100 = page_indicator_width(1.0);
+        let w200 = page_indicator_width(2.0);
+        let w250 = page_indicator_width(2.5);
+        assert_eq!(w100, QUICK_LIST_PAGE_INDICATOR_WIDTH);
+        assert!(w200 > w100);
+        assert!(w250 > w200);
+        assert_eq!(w250, QUICK_LIST_PAGE_INDICATOR_WIDTH * 2.5);
+    }
 }
