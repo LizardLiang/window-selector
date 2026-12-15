@@ -904,9 +904,10 @@ impl Default for OverlayManager {
 mod tests {
     use super::*;
 
-    // Both checks live in one test: they share the process-wide keyboard hook flag.
+    // show and show_label_mode report false and leave the state Hidden; egin_hide,
+    // called with no windows, deactivates the process-wide keyboard hook flag.
     #[test]
-    fn nothing_shown_leaves_state_hidden_and_hook_inactive() {
+    fn show_without_windows_returns_false_and_begin_hide_deactivates_hook() {
         let render_config = RenderConfig {
             label_font_size: 14.0,
             title_font_size: 12.0,

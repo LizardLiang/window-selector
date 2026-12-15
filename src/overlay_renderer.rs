@@ -528,7 +528,8 @@ impl OverlayRenderer {
 
         unsafe {
             // The render target is forced to 96 DPI (physical pixels), so all
-            // layout constants are used as-is — no DPI scaling applied here.
+            // layout constants are used as-is, except the page indicator width,
+            // which follows the DPI-scaled font.
             // The grid in overlay.rs reserves `QUICK_LIST_BAR_HEIGHT` physical
             // pixels, and this function must use the same value without scaling.
             let bar_h = QUICK_LIST_BAR_HEIGHT;
