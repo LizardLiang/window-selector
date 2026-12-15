@@ -867,10 +867,10 @@ impl SettingsRenderer {
         }
     }
 
-    /// Guide page: a read-only two-column reference (key, description) built
-    /// entirely from the live `AppConfig` via `hotkey::format_hotkey`, so it
-    /// can never drift from the actual configured bindings. Contributes no
-    /// rects — this page has nothing to click.
+    /// Guide page: a read-only two-column reference (key, description). The
+    /// configurable bindings come from the live `AppConfig` via
+    /// `hotkey::format_hotkey`; the fixed keys (A-Z, 1-9, arrows) are literals.
+    /// Contributes no rects — this page has nothing to click.
     fn draw_guide_page(&self, config: &AppConfig, content_left: f32, content_right: f32) {
         let g_y = 20.0_f32;
         self.draw_section(content_left, content_right, g_y, "GUIDE");
@@ -893,7 +893,7 @@ impl SettingsRenderer {
         let tag_key = format!("{}+1-9", config.tag_modifier.display_name());
         let move_key = format!("{}+1-9", config.move_modifier.display_name());
 
-        let rows: [(&str, &str); 8] = [
+        let rows: [(&str, &str); 9] = [
             (open_key.as_str(), "Open the overlay"),
             (label_key.as_str(), "Open label mode"),
             ("A-Z", "Select a window by its letter"),
@@ -902,6 +902,10 @@ impl SettingsRenderer {
             (tag_key.as_str(), "Assign a tag to the selected window"),
             ("1-9", "Jump to a tagged window"),
             (move_key.as_str(), "Move the selected window to a monitor"),
+            (
+                "\u{2190} / \u{2192}",
+                "Previous / next page (when windows don't fit)",
+            ),
         ];
 
         let key_col_width = 190.0_f32;
