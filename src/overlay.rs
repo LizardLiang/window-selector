@@ -269,20 +269,24 @@ impl OverlayManager {
         start..(start + size).min(n)
     }
 
-    /// Show the next page, wrapping to the first. No-op when everything fits on one page.
-    pub fn next_page(&mut self) {
+    /// Show the next page, wrapping to the first. Returns false (no-op) when everything fits on one page.
+    pub fn next_page(&mut self) -> bool {
         let count = self.page_count(self.render_snapshot.len());
         if count > 1 {
             self.set_page((self.page + 1) % count);
+            return true;
         }
+        false
     }
 
-    /// Show the previous page, wrapping to the last. No-op when everything fits on one page.
-    pub fn prev_page(&mut self) {
+    /// Show the previous page, wrapping to the last. Returns false (no-op) when everything fits on one page.
+    pub fn prev_page(&mut self) -> bool {
         let count = self.page_count(self.render_snapshot.len());
         if count > 1 {
             self.set_page((self.page + count - 1) % count);
+            return true;
         }
+        false
     }
 
     /// Switch to `page`: swap the DWM thumbnails, clear the selection and repaint.

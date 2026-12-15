@@ -1221,12 +1221,14 @@ unsafe fn handle_overlay_key(vk_code: u32) {
             }
         }
         KeyAction::NextPage => {
-            app.overlay_manager.next_page();
-            app.overlay_state = OverlayState::Active { selected: None };
+            if app.overlay_manager.next_page() {
+                app.overlay_state = OverlayState::Active { selected: None };
+            }
         }
         KeyAction::PrevPage => {
-            app.overlay_manager.prev_page();
-            app.overlay_state = OverlayState::Active { selected: None };
+            if app.overlay_manager.prev_page() {
+                app.overlay_state = OverlayState::Active { selected: None };
+            }
         }
         KeyAction::SwitchTo(target) => {
             // Both modes use the same hide mechanism
