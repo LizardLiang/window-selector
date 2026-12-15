@@ -356,15 +356,12 @@ mod tests {
     };
     use std::fs;
 
+    /// A directory path unique to each call: process id plus a process-wide counter,
+    /// so tests running in parallel never share (or delete) each other's directory.
     fn temp_dir() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "window-selector-test-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .subsec_nanos()
-        ));
-        dir
+        static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::env::temp_dir().join(format!("window-selector-test-{}-{}", std::process::id(), n))
     }
 
     #[test]
