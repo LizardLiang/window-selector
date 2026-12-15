@@ -17,7 +17,7 @@ impl Pager {
         Self { page: 0, page_size }
     }
 
-    /// Back to page 1 (used when the overlay opens or hides).
+    /// Back to page 1 (called when the overlay hides; `show` builds a fresh pager).
     pub fn reset(&mut self) {
         self.page = 0;
     }
@@ -165,8 +165,8 @@ mod tests {
     }
 
     #[test]
-    fn partial_last_page_uses_same_grid_as_page_one() {
-        // The grid is computed for page_size cells, never for the last page's count.
+    fn partial_last_page_leaves_trailing_cells_empty() {
+        // A full page's grid has page_size cells; the last page only fills the first ones.
         let full = compute_grid_with_padding(26, 1920.0, 1164.0, 16.0);
         assert_eq!(full.cells.len(), 26);
         let pager = pager_at(4, 26);
