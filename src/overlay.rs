@@ -3,7 +3,10 @@ use crate::animation::{FadeAnimator, FADE_TIMER_ID};
 use crate::config::LabelOverlapStrategy;
 use crate::dwm_thumbnails::{self, ThumbnailHandle};
 use crate::grid_layout::CellRect;
-use crate::grid_layout::{compute_grid_with_padding, GridLayout, QUICK_LIST_BAR_HEIGHT};
+use crate::grid_layout::{
+    compute_grid_with_padding, page_capacity, GridLayout, QUICK_LIST_BAR_HEIGHT,
+};
+use crate::letter_assignment::LETTER_SEQUENCE;
 use crate::monitor::MonitorInfo;
 use crate::overlay_renderer::{OverlayRenderer, RenderConfig};
 use crate::state::OverlayState;
@@ -89,6 +92,10 @@ pub struct OverlayManager {
     pub is_label_mode: bool,
     /// How to handle overlapping labels in label mode.
     pub label_overlap_strategy: LabelOverlapStrategy,
+    /// Zero-based index of the page currently shown in grid mode.
+    page: usize,
+    /// Number of windows per page, fixed when the grid overlay is shown.
+    page_size: usize,
 }
 
 // OverlayManager contains HWND values (raw pointers internally). The type is not
@@ -114,6 +121,8 @@ impl OverlayManager {
             render_selected: None,
             is_label_mode: false,
             label_overlap_strategy: LabelOverlapStrategy::AutoNudge,
+            page: 0,
+            page_size: LETTER_SEQUENCE.len(),
         }
     }
 
@@ -234,6 +243,76 @@ impl OverlayManager {
         Ok(())
     }
 
+    /// Windows per page for the primary monitor: the letter count, capped by the
+    /// number of minimum-size cells that fit above the quick-list bar.
+    pub fn page_size_for(&self, grid_padding: f32) -> usize {
+        let Some(primary) = self.monitors.first() else {
+            return LETTER_SEQUENCE.len();
+        };
+        let w = (primary.rect.right - primary.rect.left) as f32;
+        let h = (primary.rect.bottom - primary.rect.top) as f32 - QUICK_LIST_BAR_HEIGHT;
+        LETTER_SEQUENCE
+            .len()
+            .min(page_capacity(w, h, grid_padding))
+            .max(1)
+    }
+
+    /// Number of pages needed for `n` windows (at least 1).
+    pub fn page_count(&self, n: usize) -> usize {
+        n.div_ceil(self.page_size.max(1)).max(1)
+    }
+
+    /// Global snapshot index range shown on the current page.
+    pub fn page_range(&self, n: usize) -> std::ops::Range<usize> {
+        let size = self.page_size.max(1);
+        let start = (self.page * size).min(n);
+        start..(start + size).min(n)
+    }
+
+    /// Show the next page, wrapping to the first. No-op when everything fits on one page.
+    pub fn next_page(&mut self) {
+        let count = self.page_count(self.render_snapshot.len());
+        if count > 1 {
+            self.set_page((self.page + 1) % count);
+        }
+    }
+
+    /// Show the previous page, wrapping to the last. No-op when everything fits on one page.
+    pub fn prev_page(&mut self) {
+        let count = self.page_count(self.render_snapshot.len());
+        if count > 1 {
+            self.set_page((self.page + count - 1) % count);
+        }
+    }
+
+    /// Switch to `page`: swap the DWM thumbnails, clear the selection and repaint.
+    fn set_page(&mut self, page: usize) {
+        let Some(&hwnd) = self.overlay_hwnds.first() else {
+            return;
+        };
+        let Some(layout) = &self.grid_layout else {
+            return;
+        };
+        self.page = page;
+        let range = self.page_range(self.render_snapshot.len());
+        // Drop unregisters the previous page's thumbnails before the new ones are registered.
+        self.thumbnails.clear();
+        let reg = dwm_thumbnails::register_thumbnails(
+            hwnd,
+            &self.render_snapshot[range],
+            &layout.cells,
+        );
+        self.thumbnails = reg.handles;
+        self.thumbnail_bounds = reg.thumb_bounds;
+        self.render_selected = None;
+        self.render_frame();
+        if let Some(lhwnd) = self.label_hwnd {
+            unsafe {
+                let _ = InvalidateRect(lhwnd, None, true);
+            }
+        }
+    }
+
     /// Show the overlay and begin fade-in.
     /// `alpha_max` and `render_config` are read from `AppConfig` at activation time.
     pub fn show(
@@ -284,10 +363,14 @@ impl OverlayManager {
 
         // Reserve space at the bottom for the quick list bar.
         let grid_height = h - QUICK_LIST_BAR_HEIGHT;
-        let grid = compute_grid_with_padding(windows.len(), w, grid_height, grid_padding);
+        self.page = 0;
+        self.page_size = self.page_size_for(grid_padding);
+        let page_windows = &windows[..windows.len().min(self.page_size)];
+        let grid = compute_grid_with_padding(page_windows.len(), w, grid_height, grid_padding);
 
         // Register DWM thumbnails on the primary overlay HWND.
-        let reg = dwm_thumbnails::register_thumbnails(self.overlay_hwnds[0], windows, &grid.cells);
+        let reg =
+            dwm_thumbnails::register_thumbnails(self.overlay_hwnds[0], page_windows, &grid.cells);
         self.thumbnails = reg.handles;
         self.thumbnail_bounds = reg.thumb_bounds;
         self.grid_layout = Some(grid);
@@ -604,6 +687,7 @@ impl OverlayManager {
         self.thumbnails.clear();
         self.thumbnail_bounds.clear();
         self.grid_layout = None;
+        self.page = 0;
 
         // Reset label mode flag
         self.is_label_mode = false;
@@ -666,12 +750,21 @@ impl OverlayManager {
                 }
             } else if let Some(layout) = &self.grid_layout {
                 // Normal mode: render grid with thumbnails
+                let total = self.render_snapshot.len();
+                let range = self.page_range(total);
+                let start = range.start;
+                let local_selected = self
+                    .render_selected
+                    .filter(|idx| range.contains(idx))
+                    .map(|idx| idx - start);
                 renderer.render(
-                    &self.render_snapshot,
+                    &self.render_snapshot[range],
                     &layout.cells,
-                    self.render_selected,
+                    local_selected,
                     self.area_width,
                     self.area_height,
+                    self.page,
+                    self.page_count(total),
                 );
             }
         }

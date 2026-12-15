@@ -16,7 +16,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
     DWRITE_FONT_WEIGHT_REGULAR, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING,
+    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClientRect, GetSystemMetrics, GetWindowRect, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
@@ -70,6 +70,8 @@ const QUICK_LIST_LETTER_WIDTH: f32 = 18.0;
 const QUICK_LIST_PILL_RADIUS: f32 = 4.0;
 /// Size of the number tag badge (square) in the quick list.
 const QUICK_LIST_TAG_SIZE: f32 = 16.0;
+/// Width reserved at the right end of the bar for the page indicator.
+const QUICK_LIST_PAGE_INDICATOR_WIDTH: f32 = 130.0;
 /// Separator bar between grid area and quick list.
 const QUICK_LIST_SEPARATOR_HEIGHT: f32 = 1.0;
 
@@ -347,6 +349,7 @@ impl OverlayRenderer {
     }
 
     /// Render the full overlay frame.
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &self,
         windows: &[WindowInfo],
@@ -354,6 +357,8 @@ impl OverlayRenderer {
         selected: Option<usize>,
         area_width: f32,
         area_height: f32,
+        page: usize,
+        page_count: usize,
     ) {
         unsafe {
             self.render_target.BeginDraw();
@@ -386,7 +391,7 @@ impl OverlayRenderer {
             }
 
             // Quick list bar drawn over the reserved strip at the bottom.
-            self.draw_quick_list(windows, selected, area_width, area_height);
+            self.draw_quick_list(windows, selected, area_width, area_height, page, page_count);
 
             if let Err(e) = self.render_target.EndDraw(None, None) {
                 tracing::error!("Direct2D EndDraw failed (device lost): {:?}", e);
@@ -507,6 +512,8 @@ impl OverlayRenderer {
         selected: Option<usize>,
         area_width: f32,
         area_height: f32,
+        page: usize,
+        page_count: usize,
     ) {
         if windows.is_empty() {
             return;
@@ -548,11 +555,37 @@ impl OverlayRenderer {
             let pill_top = bar_top + v_pad;
             let pill_bottom = area_height - v_pad;
 
+            // Page indicator "< n / m >" at the right end; entries stop before it.
+            let mut entries_right = area_width;
+            if page_count > 1 {
+                let indicator_w = QUICK_LIST_PAGE_INDICATOR_WIDTH;
+                entries_right = area_width - indicator_w;
+                let indicator: Vec<u16> = format!("\u{2190} {} / {} \u{2192}", page + 1, page_count)
+                    .encode_utf16()
+                    .collect();
+                let indicator_rect =
+                    d2d_rect(entries_right, bar_top, area_width - entry_pad_x, area_height);
+                self.quick_list_format
+                    .SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING)
+                    .ok();
+                self.render_target.DrawText(
+                    &indicator,
+                    &self.quick_list_format,
+                    &indicator_rect,
+                    &self.quick_list_text_brush,
+                    D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                    windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL,
+                );
+                self.quick_list_format
+                    .SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING)
+                    .ok();
+            }
+
             let mut cursor_x = entry_pad_x / 2.0;
 
             for (i, window) in windows.iter().enumerate() {
-                // Stop drawing if we've run past the right edge of the screen
-                if cursor_x + entry_w > area_width {
+                // Stop drawing if we've run past the entries area
+                if cursor_x + entry_w > entries_right {
                     break;
                 }
 

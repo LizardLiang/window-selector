@@ -32,7 +32,7 @@ Full-screen overlay with live DWM thumbnails and home-row letter labels — pres
 ## Features
 
 - **Live DWM Thumbnails** — Real-time window previews rendered by the Desktop Window Manager, not static screenshots.
-- **Keyboard-First Navigation** — Each window is assigned a home-row-first letter (A, S, D, F, G, H, J, K, ...). Press the letter to select, Enter/Space to switch.
+- **Keyboard-First Navigation** — Each window is assigned a home-row-first letter (A, S, D, F, G, H, J, K, ...). Press the letter to select, Enter/Space to switch. When windows don't fit on screen, the grid pages and Left/Right arrows flip pages.
 - **Number Tagging** — Pin frequently used apps with Ctrl+1 through Ctrl+9. Tags persist across app restarts and resolve to the most recently used matching window.
 - **Quick List Bar** — A compact strip at the bottom of the overlay showing all windows with their letter, number tag, and title at a glance.
 - **Multi-Monitor Support** — Overlay spans all connected monitors with per-monitor grid layout.
@@ -103,6 +103,7 @@ The application starts minimized to the system tray. Press the activation hotkey
 | Open label mode (quick labels) | Win+Y (configurable) |
 | Select a window | Press the letter shown on its thumbnail/label |
 | Switch to selected window | Enter or Space |
+| Previous / next page (when windows don't fit) | Left / Right arrow |
 | Dismiss overlay | Escape |
 | Tag a window's app with a number | Ctrl+1 through Ctrl+9 (while a window is selected) |
 | Jump to the tagged app | 1 through 9 |

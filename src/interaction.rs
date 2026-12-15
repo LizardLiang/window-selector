@@ -2,10 +2,11 @@ use crate::config::{ActionModifier, AppConfig};
 use crate::keycodes::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
 use crate::state::{OverlayState, SessionTags};
 use crate::window_info::WindowInfo;
+use std::ops::Range;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_1, VK_2, VK_3, VK_4, VK_5, VK_6, VK_7, VK_8, VK_9, VK_A, VK_CONTROL,
-    VK_ESCAPE, VK_LWIN, VK_MENU, VK_RETURN, VK_RWIN, VK_SHIFT, VK_SPACE, VK_Z,
+    VK_ESCAPE, VK_LEFT, VK_LWIN, VK_MENU, VK_RETURN, VK_RIGHT, VK_RWIN, VK_SHIFT, VK_SPACE, VK_Z,
 };
 // VK_0 is used only in tests
 #[cfg(test)]
@@ -152,6 +153,10 @@ pub enum KeyAction {
     /// Move the given HWND to the center of the monitor at `monitor_index`,
     /// then switch focus to it and dismiss the overlay.
     MoveToMonitor { hwnd: HWND, monitor_index: usize },
+    /// Show the next page of windows (wraps around).
+    NextPage,
+    /// Show the previous page of windows (wraps around).
+    PrevPage,
 }
 
 /// Handle a WM_KEYDOWN event while the overlay is active.
@@ -160,6 +165,7 @@ pub enum KeyAction {
 /// to the window instead of selecting it first.
 /// `monitor_count` bounds the move-to-monitor digit range.
 /// `bindings` carries the user's configurable Confirm/Dismiss/tag/move keys.
+#[allow(clippy::too_many_arguments)]
 pub fn handle_key_down(
     vk_code: u32,
     state: &OverlayState,
@@ -168,6 +174,7 @@ pub fn handle_key_down(
     direct_switch: bool,
     monitor_count: usize,
     bindings: &Keybindings,
+    page_range: Range<usize>,
 ) -> KeyAction {
     // Use GetAsyncKeyState (physical key state) instead of GetKeyState
     // because the low-level keyboard hook swallows all keystrokes before the
@@ -189,6 +196,7 @@ pub fn handle_key_down(
         monitor_count,
         bindings,
         mods,
+        page_range,
     )
 }
 
@@ -202,6 +210,7 @@ fn handle_key_down_with_modifiers(
     monitor_count: usize,
     bindings: &Keybindings,
     mods: ModifierState,
+    page_range: Range<usize>,
 ) -> KeyAction {
     match state {
         OverlayState::FadingOut { .. } => {
@@ -298,7 +307,7 @@ fn handle_key_down_with_modifiers(
     // direct-switch) so the user can hold it to select, then combine with a
     // digit to assign a tag or move the window without accidentally switching first.
     if let Some(letter) = vk_to_letter(vk_code) {
-        if let Some(idx) = crate::letter_assignment::find_by_letter(windows, letter) {
+        if let Some(idx) = crate::letter_assignment::find_by_letter_in(windows, page_range, letter) {
             let suppress_direct_switch = modifier_matches(bindings.tag_modifier, &mods)
                 || modifier_matches(bindings.move_modifier, &mods);
             if direct_switch && !suppress_direct_switch {
@@ -350,6 +359,19 @@ fn handle_key_down_with_modifiers(
         && binding_modifiers_match(held_mods, bindings.dismiss_modifiers)
     {
         return KeyAction::Dismiss;
+    }
+
+    // Left/Right arrows change page (grid overlay only). Placed after the Confirm and
+    // Dismiss bindings so an arrow key the user rebinds to either keeps that meaning.
+    if vk_code == VK_RIGHT.0 as u32 || vk_code == VK_LEFT.0 as u32 {
+        if matches!(state, OverlayState::Active { .. }) {
+            return if vk_code == VK_RIGHT.0 as u32 {
+                KeyAction::NextPage
+            } else {
+                KeyAction::PrevPage
+            };
+        }
+        return KeyAction::None;
     }
 
     KeyAction::None
@@ -473,6 +495,7 @@ mod tests {
             monitor_count,
             bindings,
             mods,
+            0..windows.len(),
         )
     }
 
@@ -1290,5 +1313,90 @@ mod tests {
             "Shift+2 should no longer move once move_modifier is rebound away from Shift, got {:?}",
             action_shift
         );
+    }
+
+    #[test]
+    fn test_right_and_left_arrows_change_page_when_active() {
+        let windows = vec![make_window_info(1, 'a')];
+        let mut tags = SessionTags::new();
+        let state = active_state(Some(0));
+        let next = handle_key_down_test(VK_RIGHT.0 as u32, &state, &windows, &mut tags, false, false);
+        assert!(matches!(next, KeyAction::NextPage), "got {:?}", next);
+        let prev = handle_key_down_test(VK_LEFT.0 as u32, &state, &windows, &mut tags, false, false);
+        assert!(matches!(prev, KeyAction::PrevPage), "got {:?}", prev);
+    }
+
+    #[test]
+    fn test_arrow_in_label_mode_is_noop() {
+        let windows = vec![make_window_info(1, 'a')];
+        let mut tags = SessionTags::new();
+        let state = OverlayState::LabelMode { selected: None };
+        let action = handle_key_down_test(VK_RIGHT.0 as u32, &state, &windows, &mut tags, false, false);
+        assert!(matches!(action, KeyAction::None), "got {:?}", action);
+    }
+
+    #[test]
+    fn test_letter_selects_within_current_page_only() {
+        let windows = vec![
+            make_window_info(1, 'a'),
+            make_window_info(2, 's'),
+            make_window_info(3, 'a'),
+            make_window_info(4, 's'),
+        ];
+        let mut tags = SessionTags::new();
+        let state = active_state(None);
+        let action = super::handle_key_down_with_modifiers(
+            VK_A.0 as u32,
+            &state,
+            &windows,
+            &mut tags,
+            false,
+            DEFAULT_MONITOR_COUNT,
+            &Keybindings::default(),
+            ModifierState::default(),
+            2..4,
+        );
+        assert!(matches!(action, KeyAction::Select(2)), "got {:?}", action);
+    }
+
+    // An arrow key the user rebinds to Confirm/Dismiss keeps that meaning
+    // instead of turning pages.
+    #[test]
+    fn test_rebound_arrow_confirm_and_dismiss_win_over_paging() {
+        let h = hwnd(42);
+        let windows = vec![selected_window(42, 'a')];
+        let mut tags = SessionTags::new();
+        let state = active_state(Some(0));
+        let bindings = Keybindings {
+            confirm_vk: crate::keycodes::VK_RIGHT,
+            dismiss_vk: crate::keycodes::VK_LEFT,
+            ..Keybindings::default()
+        };
+        let confirm = handle_key_down_test_bindings(
+            crate::keycodes::VK_RIGHT,
+            &state,
+            &windows,
+            &mut tags,
+            false,
+            9,
+            &bindings,
+            ModifierState::default(),
+        );
+        assert!(
+            matches!(confirm, KeyAction::SwitchTo(target) if target == h),
+            "got {:?}",
+            confirm
+        );
+        let dismiss = handle_key_down_test_bindings(
+            crate::keycodes::VK_LEFT,
+            &state,
+            &windows,
+            &mut tags,
+            false,
+            9,
+            &bindings,
+            ModifierState::default(),
+        );
+        assert!(matches!(dismiss, KeyAction::Dismiss), "got {:?}", dismiss);
     }
 }

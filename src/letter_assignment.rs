@@ -20,15 +20,53 @@ pub fn assign_letters(windows: &mut [WindowInfo]) {
     }
 }
 
-/// Find the index of a window with the given letter in the snapshot.
-pub fn find_by_letter(windows: &[WindowInfo], letter: char) -> Option<usize> {
-    windows.iter().position(|w| w.letter == Some(letter))
+/// Assign letters per page: window `i` gets `LETTER_SEQUENCE[i % page_size]`,
+/// so letters restart at the first letter on every page.
+pub fn assign_letters_paged(windows: &mut [WindowInfo], page_size: usize) {
+    let page_size = page_size.clamp(1, LETTER_SEQUENCE.len());
+    for (i, window) in windows.iter_mut().enumerate() {
+        window.letter = Some(LETTER_SEQUENCE[i % page_size]);
+    }
+}
+
+/// Find the global index of the first window inside `range` with the given letter.
+pub fn find_by_letter_in(
+    windows: &[WindowInfo],
+    range: std::ops::Range<usize>,
+    letter: char,
+) -> Option<usize> {
+    let end = range.end.min(windows.len());
+    let start = range.start.min(end);
+    windows[start..end]
+        .iter()
+        .position(|w| w.letter == Some(letter))
+        .map(|p| start + p)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use windows::Win32::Foundation::HWND;
+
+    #[test]
+    fn test_paged_letters_restart_on_every_page() {
+        let mut windows = make_windows(60);
+        assign_letters_paged(&mut windows, 26);
+        assert_eq!(windows[0].letter, Some('a'));
+        assert_eq!(windows[26].letter, Some('a'));
+        assert_eq!(windows[52].letter, Some('a'));
+        assert_eq!(find_by_letter_in(&windows, 26..52, 'a'), Some(26));
+        assert_eq!(find_by_letter_in(&windows, 0..26, 'a'), Some(0));
+        assert_eq!(find_by_letter_in(&windows, 52..60, 'm'), None);
+    }
+
+    #[test]
+    fn test_paged_letters_small_page_size() {
+        let mut windows = make_windows(25);
+        assign_letters_paged(&mut windows, 10);
+        assert_eq!(windows[10].letter, Some('a'));
+        assert_eq!(windows[9].letter, Some(LETTER_SEQUENCE[9]));
+    }
 
     fn make_windows(n: usize) -> Vec<WindowInfo> {
         (0..n)
@@ -104,10 +142,10 @@ mod tests {
         let mut windows = make_windows(5);
         assign_letters(&mut windows);
         // 'a' should be at index 0
-        assert_eq!(find_by_letter(&windows, 'a'), Some(0));
+        assert_eq!(find_by_letter_in(&windows, 0..windows.len(), 'a'), Some(0));
         // 's' should be at index 1
-        assert_eq!(find_by_letter(&windows, 's'), Some(1));
+        assert_eq!(find_by_letter_in(&windows, 0..windows.len(), 's'), Some(1));
         // 'z' is not in the first 5
-        assert_eq!(find_by_letter(&windows, 'z'), None);
+        assert_eq!(find_by_letter_in(&windows, 0..windows.len(), 'z'), None);
     }
 }

@@ -615,12 +615,16 @@ unsafe extern "system" fn overlay_wndproc(
 
                 let corner_sz: i32 = 10; // rounded corner radius
 
+                let page_start = app
+                    .overlay_manager
+                    .page_range(app.window_snapshot.len())
+                    .start;
                 for (i, cell) in layout.cells.iter().enumerate() {
-                    if i >= app.window_snapshot.len() {
+                    if page_start + i >= app.window_snapshot.len() {
                         break;
                     }
-                    let win = &app.window_snapshot[i];
-                    let is_selected = app.overlay_manager.render_selected == Some(i);
+                    let win = &app.window_snapshot[page_start + i];
+                    let is_selected = app.overlay_manager.render_selected == Some(page_start + i);
 
                     // Use actual thumbnail bounds if available, fall back to cell
                     let tb = if i < thumb_bounds.len() {
@@ -930,6 +934,8 @@ unsafe fn activate_overlay(app: &mut AppState) {
         &app.mru_tracker,
     );
     refresh_quick_tags(&mut app.window_snapshot, &app.config.quick_tags, &mut app.session_tags);
+    let page_size = app.overlay_manager.page_size_for(app.config.grid_padding);
+    letter_assignment::assign_letters_paged(&mut app.window_snapshot, page_size);
 
     tracing::info!("Activating overlay: {} windows", app.window_snapshot.len());
 
@@ -1178,6 +1184,11 @@ unsafe fn handle_overlay_key(vk_code: u32) {
         app.window_snapshot.len()
     );
 
+    let page_range = if is_label_mode {
+        0..app.window_snapshot.len()
+    } else {
+        app.overlay_manager.page_range(app.window_snapshot.len())
+    };
     let action = handle_key_down(
         vk_code,
         &app.overlay_state,
@@ -1186,6 +1197,7 @@ unsafe fn handle_overlay_key(vk_code: u32) {
         app.config.direct_switch,
         app.overlay_manager.monitors.len(),
         &Keybindings::from(&app.config),
+        page_range,
     );
 
     tracing::debug!("Key action: {:?}", action);
@@ -1207,6 +1219,14 @@ unsafe fn handle_overlay_key(vk_code: u32) {
                 let snap = app.window_snapshot.clone();
                 app.overlay_manager.redraw(&snap, Some(idx));
             }
+        }
+        KeyAction::NextPage => {
+            app.overlay_manager.next_page();
+            app.overlay_state = OverlayState::Active { selected: None };
+        }
+        KeyAction::PrevPage => {
+            app.overlay_manager.prev_page();
+            app.overlay_state = OverlayState::Active { selected: None };
         }
         KeyAction::SwitchTo(target) => {
             // Both modes use the same hide mechanism
