@@ -1,3 +1,4 @@
+use crate::paging::Pager;
 use crate::accent_color::get_accent_color;
 use crate::animation::{FadeAnimator, FADE_TIMER_ID};
 use crate::config::LabelOverlapStrategy;
@@ -92,10 +93,8 @@ pub struct OverlayManager {
     pub is_label_mode: bool,
     /// How to handle overlapping labels in label mode.
     pub label_overlap_strategy: LabelOverlapStrategy,
-    /// Zero-based index of the page currently shown in grid mode.
-    page: usize,
-    /// Number of windows per page, fixed when the grid overlay is shown.
-    page_size: usize,
+    /// Page state of the grid overlay (current page, windows per page).
+    pager: Pager,
 }
 
 // OverlayManager contains HWND values (raw pointers internally). The type is not
@@ -121,8 +120,7 @@ impl OverlayManager {
             render_selected: None,
             is_label_mode: false,
             label_overlap_strategy: LabelOverlapStrategy::AutoNudge,
-            page: 0,
-            page_size: LETTER_SEQUENCE.len(),
+            pager: Pager::new(LETTER_SEQUENCE.len()),
         }
     }
 
@@ -259,21 +257,18 @@ impl OverlayManager {
 
     /// Number of pages needed for `n` windows (at least 1).
     pub fn page_count(&self, n: usize) -> usize {
-        n.div_ceil(self.page_size.max(1)).max(1)
+        self.pager.page_count(n)
     }
 
     /// Global snapshot index range shown on the current page.
     pub fn page_range(&self, n: usize) -> std::ops::Range<usize> {
-        let size = self.page_size.max(1);
-        let start = (self.page * size).min(n);
-        start..(start + size).min(n)
+        self.pager.page_range(n)
     }
 
     /// Show the next page, wrapping to the first. Returns false (no-op) when everything fits on one page.
     pub fn next_page(&mut self) -> bool {
-        let count = self.page_count(self.render_snapshot.len());
-        if count > 1 {
-            self.set_page((self.page + 1) % count);
+        if let Some(page) = self.pager.next_target(self.render_snapshot.len()) {
+            self.set_page(page);
             return true;
         }
         false
@@ -281,14 +276,12 @@ impl OverlayManager {
 
     /// Show the previous page, wrapping to the last. Returns false (no-op) when everything fits on one page.
     pub fn prev_page(&mut self) -> bool {
-        let count = self.page_count(self.render_snapshot.len());
-        if count > 1 {
-            self.set_page((self.page + count - 1) % count);
+        if let Some(page) = self.pager.prev_target(self.render_snapshot.len()) {
+            self.set_page(page);
             return true;
         }
         false
     }
-
     /// Switch to `page`: swap the DWM thumbnails, clear the selection and repaint.
     fn set_page(&mut self, page: usize) {
         let Some(&hwnd) = self.overlay_hwnds.first() else {
@@ -297,7 +290,7 @@ impl OverlayManager {
         let Some(layout) = &self.grid_layout else {
             return;
         };
-        self.page = page;
+        self.pager.page = page;
         let range = self.page_range(self.render_snapshot.len());
         // Drop unregisters the previous page's thumbnails before the new ones are registered.
         self.thumbnails.clear();
@@ -367,9 +360,8 @@ impl OverlayManager {
 
         // Reserve space at the bottom for the quick list bar.
         let grid_height = h - QUICK_LIST_BAR_HEIGHT;
-        self.page = 0;
-        self.page_size = self.page_size_for(grid_padding);
-        let page_windows = &windows[..windows.len().min(self.page_size)];
+        self.pager = Pager::new(self.page_size_for(grid_padding));
+        let page_windows = &windows[..windows.len().min(self.pager.page_size)];
         let grid = compute_grid_with_padding(page_windows.len(), w, grid_height, grid_padding);
 
         // Register DWM thumbnails on the primary overlay HWND.
@@ -691,7 +683,7 @@ impl OverlayManager {
         self.thumbnails.clear();
         self.thumbnail_bounds.clear();
         self.grid_layout = None;
-        self.page = 0;
+        self.pager.reset();
 
         // Reset label mode flag
         self.is_label_mode = false;
@@ -767,7 +759,7 @@ impl OverlayManager {
                     local_selected,
                     self.area_width,
                     self.area_height,
-                    self.page,
+                    self.pager.page,
                     self.page_count(total),
                 );
             }

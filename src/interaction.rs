@@ -1336,6 +1336,36 @@ mod tests {
     }
 
     #[test]
+    fn tag_on_another_page_switches_to_that_window() {
+        // IsWindow rejects fake handles, so the tag is bound to the real desktop window.
+        let desktop = unsafe { windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow() };
+        let mut windows: Vec<WindowInfo> = (1..=4)
+            .map(|n| make_window_info(n, if n % 2 == 1 { 'a' } else { 's' }))
+            .collect();
+        // The tagged window sits on page 2 (index 2..4); the current page is 0..2.
+        windows[3] = WindowInfo::new(desktop, "tagged".to_string(), false, 0);
+        let mut tags = SessionTags::new();
+        tags.assign(3, desktop);
+        let state = active_state(None);
+        let action = super::handle_key_down_with_modifiers(
+            VK_3.0 as u32,
+            &state,
+            &windows,
+            &mut tags,
+            false,
+            DEFAULT_MONITOR_COUNT,
+            &Keybindings::default(),
+            ModifierState::default(),
+            0..2,
+        );
+        assert!(
+            matches!(action, KeyAction::SwitchTo(h) if h == desktop),
+            "got {:?}",
+            action
+        );
+    }
+
+    #[test]
     fn test_letter_selects_within_current_page_only() {
         let windows = vec![
             make_window_info(1, 'a'),

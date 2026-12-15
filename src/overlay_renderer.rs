@@ -557,10 +557,10 @@ impl OverlayRenderer {
 
             // Page indicator "< n / m >" at the right end; entries stop before it.
             let mut entries_right = area_width;
-            if page_count > 1 {
+            if let Some(indicator_text) = crate::paging::page_indicator_text(page, page_count) {
                 let indicator_w = QUICK_LIST_PAGE_INDICATOR_WIDTH;
                 entries_right = area_width - indicator_w;
-                let indicator: Vec<u16> = format!("\u{2190} {} / {} \u{2192}", page + 1, page_count)
+                let indicator: Vec<u16> = indicator_text
                     .encode_utf16()
                     .collect();
                 let indicator_rect =

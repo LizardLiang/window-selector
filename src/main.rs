@@ -17,6 +17,7 @@ mod monitor;
 mod mru_tracker;
 mod overlay;
 mod overlay_renderer;
+mod paging;
 mod settings_panel;
 mod settings_renderer;
 mod startup;
@@ -1221,14 +1222,12 @@ unsafe fn handle_overlay_key(vk_code: u32) {
             }
         }
         KeyAction::NextPage => {
-            if app.overlay_manager.next_page() {
-                app.overlay_state = OverlayState::Active { selected: None };
-            }
+            let changed = app.overlay_manager.next_page();
+            app.overlay_state = paging::state_after_page_change(changed, &app.overlay_state);
         }
         KeyAction::PrevPage => {
-            if app.overlay_manager.prev_page() {
-                app.overlay_state = OverlayState::Active { selected: None };
-            }
+            let changed = app.overlay_manager.prev_page();
+            app.overlay_state = paging::state_after_page_change(changed, &app.overlay_state);
         }
         KeyAction::SwitchTo(target) => {
             // Both modes use the same hide mechanism
