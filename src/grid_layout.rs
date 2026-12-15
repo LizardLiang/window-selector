@@ -99,8 +99,8 @@ pub fn compute_grid_with_padding(
     );
     let rows = ((window_count as f32) / cols as f32).ceil() as usize;
 
-    let cell_width = (area_width - padding * (cols + 1) as f32) / cols as f32;
-    let cell_height = (area_height - padding * (rows + 1) as f32) / rows as f32;
+    let cell_width = ((area_width - padding * (cols + 1) as f32) / cols as f32).max(0.0);
+    let cell_height = ((area_height - padding * (rows + 1) as f32) / rows as f32).max(0.0);
 
     let cells = (0..window_count)
         .map(|i| {
@@ -127,6 +127,13 @@ pub fn compute_grid_with_padding(
     }
 }
 
+/// Number of minimum-size (160x120) cells that fit in the area, at least 1.
+pub fn page_capacity(area_width: f32, area_height: f32, padding: f32) -> usize {
+    let cols = ((area_width - padding) / (160.0 + padding)).floor().max(0.0) as usize;
+    let rows = ((area_height - padding) / (120.0 + padding)).floor().max(0.0) as usize;
+    (cols * rows).max(1)
+}
+
 /// Determine the best column count that keeps cells at or above minimum size.
 fn find_best_cols(
     window_count: usize,
@@ -150,11 +157,42 @@ fn find_best_cols(
         }
 
         if cols <= 1 {
-            // Can't reduce further; accept whatever size we get
-            return 1;
+            return best_scoring_cols(
+                window_count,
+                area_width,
+                area_height,
+                padding,
+                min_cell_width,
+                min_cell_height,
+            );
         }
         cols -= 1;
     }
+}
+
+/// Column count in `1..=window_count` whose cells score highest against the minimum size.
+/// Ties go to fewer columns.
+fn best_scoring_cols(
+    window_count: usize,
+    area_width: f32,
+    area_height: f32,
+    padding: f32,
+    min_cell_width: f32,
+    min_cell_height: f32,
+) -> usize {
+    let mut best_cols = 1;
+    let mut best_score = f32::NEG_INFINITY;
+    for cols in 1..=window_count {
+        let rows = ((window_count as f32) / cols as f32).ceil() as usize;
+        let cell_w = (area_width - padding * (cols + 1) as f32) / cols as f32;
+        let cell_h = (area_height - padding * (rows + 1) as f32) / rows as f32;
+        let score = (cell_w / min_cell_width).min(cell_h / min_cell_height);
+        if score > best_score {
+            best_score = score;
+            best_cols = cols;
+        }
+    }
+    best_cols
 }
 
 #[cfg(test)]
@@ -397,6 +435,56 @@ mod tests {
                 cell.height
             );
         }
+    }
+
+    #[test]
+    fn test_128_windows_on_1920x1164_cells_positive_and_disjoint() {
+        let layout = compute_grid_with_padding(128, 1920.0, 1164.0, 16.0);
+        assert_eq!(layout.cells.len(), 128);
+        assert!(layout.cols > 1, "cols {} should be > 1", layout.cols);
+        for (i, c) in layout.cells.iter().enumerate() {
+            assert!(c.width > 0.0, "Cell {} width {}", i, c.width);
+            assert!(c.height > 0.0, "Cell {} height {}", i, c.height);
+            assert!(c.x >= 0.0 && c.y >= 0.0);
+            assert!(c.x + c.width <= 1920.0 + 0.01);
+            assert!(c.y + c.height <= 1164.0 + 0.01);
+        }
+        for i in 0..layout.cells.len() {
+            for j in (i + 1)..layout.cells.len() {
+                let a = &layout.cells[i];
+                let b = &layout.cells[j];
+                let overlap = a.x < b.x + b.width
+                    && a.x + a.width > b.x
+                    && a.y < b.y + b.height
+                    && a.y + a.height > b.y;
+                assert!(!overlap, "Cells {} and {} overlap", i, j);
+            }
+        }
+    }
+
+    #[test]
+    fn test_26_windows_on_1280x684_uses_multiple_columns() {
+        let layout = compute_grid_with_padding(26, 1280.0, 684.0, 16.0);
+        assert!(layout.cols > 1, "cols {} should be > 1", layout.cols);
+        for c in &layout.cells {
+            assert!(c.width > 0.0 && c.height > 0.0);
+        }
+    }
+
+    #[test]
+    fn test_tiny_area_large_padding_never_negative() {
+        let layout = compute_grid_with_padding(26, 400.0, 300.0, 48.0);
+        assert_eq!(layout.cells.len(), 26);
+        for c in &layout.cells {
+            assert!(c.width >= 0.0, "width {}", c.width);
+            assert!(c.height >= 0.0, "height {}", c.height);
+        }
+    }
+
+    #[test]
+    fn test_page_capacity() {
+        assert_eq!(page_capacity(1920.0, 1164.0, 16.0), 80);
+        assert_eq!(page_capacity(100.0, 100.0, 16.0), 1);
     }
 
     #[test]
