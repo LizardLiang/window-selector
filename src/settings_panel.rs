@@ -295,9 +295,9 @@ impl SettingsPanelManager {
         SETTINGS_PANEL_PTR.store(0, Ordering::Relaxed);
     }
 
-    /// Returns true if the settings panel is currently open.
-    pub fn is_open(&self) -> bool {
-        self.hwnd.is_some()
+    /// Returns true while a keybinding is being recorded.
+    pub fn is_recording(&self) -> bool {
+        self.recorder != HotkeyRecorderState::Idle
     }
 
     /// Populate cached slider/toggle values from AppState.config.
@@ -1113,6 +1113,20 @@ mod tests {
     fn test_recorder_starts_idle() {
         let manager = SettingsPanelManager::new();
         assert_eq!(manager.recorder, HotkeyRecorderState::Idle);
+    }
+
+    #[test]
+    fn test_is_recording_follows_recorder_state() {
+        let mut manager = SettingsPanelManager::new();
+        assert!(!manager.is_recording());
+        manager.recorder = HotkeyRecorderState::Recording {
+            target: 1,
+            previous_modifiers: MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+            previous_vk: VK_Q,
+        };
+        assert!(manager.is_recording());
+        manager.cancel_recording();
+        assert!(!manager.is_recording());
     }
 
     // TC-2.2: Recording state transitions — Idle to Recording

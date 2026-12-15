@@ -480,8 +480,7 @@ unsafe extern "system" fn main_wndproc(
         }
 
         WM_HOTKEY => {
-            // Guard: if settings panel is open, ignore overlay hotkeys (UI-6).
-            if app.settings_panel.is_open() {
+            if overlay_hotkey_blocked(app.settings_panel.is_recording()) {
                 return LRESULT(0);
             }
             let hotkey_id = wparam.0 as i32;
@@ -887,6 +886,12 @@ unsafe fn draw_monitor_badge_chip(hdc: HDC, monitor_number: usize) {
     let _ = windows::Win32::Graphics::Gdi::DeleteObject(font);
 }
 
+/// The overlay hotkeys are ignored only while a keybinding is being recorded;
+/// an open Settings window does not block them.
+fn overlay_hotkey_blocked(settings_recording: bool) -> bool {
+    settings_recording
+}
+
 unsafe fn handle_hotkey(app: &mut AppState) {
     tracing::debug!("WM_HOTKEY received");
 
@@ -946,17 +951,18 @@ unsafe fn activate_overlay(app: &mut AppState) {
         title_font_size: app.config.title_font_size,
         background_opacity: app.config.background_opacity,
     };
-    app.overlay_manager.show(
+    let shown = app.overlay_manager.show(
         &snap,
         &mut app.overlay_state,
         app.config.overlay_opacity,
         app.config.grid_padding,
         render_config,
     );
-
-    // Activate the keyboard hook so key presses reach the overlay regardless
-    // of whether SetForegroundWindow succeeded.
-    keyboard_hook::set_active(true);
+    keyboard_hook::set_active(shown);
+    if !shown {
+        app.previous_foreground = None;
+        return;
+    }
 
     // Seed monitor-badge visibility from the configured move-to-monitor
     // modifier's current physical state, so badges are already showing if the
@@ -1027,11 +1033,14 @@ unsafe fn activate_label_mode(app: &mut AppState) {
         background_opacity: app.config.background_opacity,
     };
     app.overlay_manager.label_overlap_strategy = app.config.label_overlap_strategy;
-    app.overlay_manager
+    let shown = app
+        .overlay_manager
         .show_label_mode(&snap, &mut app.overlay_state, render_config);
-
-    // Activate the keyboard hook
-    keyboard_hook::set_active(true);
+    keyboard_hook::set_active(shown);
+    if !shown {
+        app.previous_foreground = None;
+        return;
+    }
 
     // Label mode never shows monitor badges; keep the flag clean regardless.
     app.shift_badges_visible = false;
@@ -1379,6 +1388,12 @@ mod tests {
     // feature — everything else here is GDI paint calls and hook plumbing
     // that require a live desktop to exercise (per the mission's validation
     // note, manual verification is left to the user).
+
+    #[test]
+    fn overlay_hotkey_is_blocked_only_while_recording() {
+        assert!(overlay_hotkey_blocked(true));
+        assert!(!overlay_hotkey_blocked(false));
+    }
 
     #[test]
     fn shift_down_while_active_updates_when_flag_was_false() {

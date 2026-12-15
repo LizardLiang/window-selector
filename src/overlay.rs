@@ -267,21 +267,27 @@ impl OverlayManager {
 
     /// Show the next page, wrapping to the first. Returns false (no-op) when everything fits on one page.
     pub fn next_page(&mut self) -> bool {
-        if let Some(page) = self.pager.next_target(self.render_snapshot.len()) {
-            self.set_page(page);
-            return true;
-        }
-        false
+        let target = self.pager.next_target(self.render_snapshot.len());
+        self.go_to(target)
     }
 
     /// Show the previous page, wrapping to the last. Returns false (no-op) when everything fits on one page.
     pub fn prev_page(&mut self) -> bool {
-        if let Some(page) = self.pager.prev_target(self.render_snapshot.len()) {
-            self.set_page(page);
-            return true;
-        }
-        false
+        let target = self.pager.prev_target(self.render_snapshot.len());
+        self.go_to(target)
     }
+
+    /// Switch to `target` when there is one; returns whether a page change happened.
+    fn go_to(&mut self, target: Option<usize>) -> bool {
+        match target {
+            Some(page) => {
+                self.set_page(page);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Switch to `page`: swap the DWM thumbnails, clear the selection and repaint.
     fn set_page(&mut self, page: usize) {
         let Some(&hwnd) = self.overlay_hwnds.first() else {
@@ -310,7 +316,7 @@ impl OverlayManager {
         }
     }
 
-    /// Show the overlay and begin fade-in.
+    /// Show the overlay and begin fade-in. Returns false when nothing was shown.
     /// `alpha_max` and `render_config` are read from `AppConfig` at activation time.
     pub fn show(
         &mut self,
@@ -319,15 +325,15 @@ impl OverlayManager {
         alpha_max: u8,
         grid_padding: f32,
         render_config: RenderConfig,
-    ) {
+    ) -> bool {
         if self.overlay_hwnds.is_empty() {
             tracing::error!("No overlay HWNDs");
-            return;
+            return false;
         }
 
         if self.monitors.is_empty() {
             tracing::error!("No monitors — cannot show overlay");
-            return;
+            return false;
         }
 
         let primary = &self.monitors[0];
@@ -451,23 +457,25 @@ impl OverlayManager {
         self.render_frame();
 
         tracing::info!("Overlay show: immediate (no fade)");
+        true
     }
 
     /// Show overlay in label mode (transparent background, labels only).
+    /// Returns false when nothing was shown.
     pub fn show_label_mode(
         &mut self,
         windows: &[WindowInfo],
         state: &mut OverlayState,
         render_config: RenderConfig,
-    ) {
+    ) -> bool {
         if self.overlay_hwnds.is_empty() {
             tracing::error!("No overlay HWNDs");
-            return;
+            return false;
         }
 
         if self.monitors.is_empty() {
             tracing::error!("No monitors — cannot show overlay");
-            return;
+            return false;
         }
 
         // Store snapshot for rendering.
@@ -601,11 +609,14 @@ impl OverlayManager {
         }
 
         tracing::info!("Label mode activated with {} windows", windows.len());
+        true
     }
 
     /// Hide the overlay immediately (no fade animation).
     pub fn begin_hide(&mut self, state: &mut OverlayState, switch_target: Option<HWND>) {
         if self.overlay_hwnds.is_empty() {
+            *state = OverlayState::Hidden;
+            crate::keyboard_hook::set_active(false);
             return;
         }
 
@@ -886,5 +897,32 @@ impl OverlayManager {
 impl Default for OverlayManager {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Both checks live in one test: they share the process-wide keyboard hook flag.
+    #[test]
+    fn nothing_shown_leaves_state_hidden_and_hook_inactive() {
+        let render_config = RenderConfig {
+            label_font_size: 14.0,
+            title_font_size: 12.0,
+            background_opacity: 0.5,
+        };
+        let mut manager = OverlayManager::new();
+        let mut state = OverlayState::Hidden;
+
+        assert!(!manager.show(&[], &mut state, 200, 8.0, render_config));
+        assert!(matches!(state, OverlayState::Hidden));
+        assert!(!manager.show_label_mode(&[], &mut state, render_config));
+        assert!(matches!(state, OverlayState::Hidden));
+
+        crate::keyboard_hook::set_active(true);
+        manager.begin_hide(&mut state, None);
+        assert!(matches!(state, OverlayState::Hidden));
+        assert!(!crate::keyboard_hook::is_active());
     }
 }
