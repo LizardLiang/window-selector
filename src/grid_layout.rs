@@ -51,7 +51,8 @@ pub const DEFAULT_PADDING: f32 = 16.0;
 ///
 /// Places `window_count` cells within an area of `area_width` x `area_height` logical pixels.
 /// Columns are computed to best match the monitor aspect ratio.
-/// Enforces a minimum cell size of 160x120 logical pixels.
+/// Prefers column counts that keep cells at or above 160x120 logical pixels; when none do,
+/// picks the column count with the largest cells relative to that minimum.
 ///
 /// Uses `DEFAULT_PADDING` (16.0). Call `compute_grid_with_padding` for a configurable value.
 #[cfg(test)]
@@ -134,7 +135,8 @@ pub fn page_capacity(area_width: f32, area_height: f32, padding: f32) -> usize {
     (cols * rows).max(1)
 }
 
-/// Determine the best column count that keeps cells at or above minimum size.
+/// Determine the column count that keeps cells at or above minimum size; if none does,
+/// the best-scoring column count.
 fn find_best_cols(
     window_count: usize,
     target_cols: usize,
