@@ -32,6 +32,7 @@ Full-screen overlay with live DWM thumbnails and home-row letter labels — pres
 ## Features
 
 - **Live DWM Thumbnails** — Real-time window previews rendered by the Desktop Window Manager, not static screenshots.
+- **GlazeWM Workspaces** — With GlazeWM running, the overlay also lists windows on workspaces that are not displayed.
 - **Keyboard-First Navigation** — Each window is assigned a home-row-first letter (A, S, D, F, G, H, J, K, ...). Press the letter to select, Enter/Space to switch. When windows don't fit on screen, the grid pages and Left/Right arrows flip pages.
 - **Number Tagging** — Pin frequently used apps with Ctrl+1 through Ctrl+9. Tags persist across app restarts and resolve to the most recently used matching window.
 - **Quick List Bar** — A compact strip at the bottom of the overlay showing the current page's windows with their letter, number tag, and title at a glance.

@@ -634,9 +634,10 @@ impl OverlayManager {
         // Switch to target window FIRST (so it takes focus before hiding overlay).
         // This prevents black flash because the target window is already in foreground
         // when the overlay becomes invisible.
-        if let Some(target) = switch_target {
-            let _ = crate::window_switcher::switch_to_window(target);
-
+        // GlazeWM shows and places its own windows, so skip the SetWindowPos then.
+        if let Some(target) = switch_target.filter(|&target| {
+            !crate::window_switcher::switch_to_snapshot_window(target, &self.render_snapshot)
+        }) {
             // Ensure the target window is fully visible on its monitor before hiding overlay.
             // This prevents black flash on non-primary monitors by forcing the window
             // to the top and making it visible on its screen.

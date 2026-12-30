@@ -5,6 +5,7 @@ mod accent_color;
 mod animation;
 mod config;
 mod dwm_thumbnails;
+mod glazewm;
 mod grid_layout;
 mod hotkey;
 mod icon;
@@ -42,7 +43,7 @@ use tray::{
 use window_enumerator::{
     filter_occluded_for_label_mode, refresh_quick_tags, register_overlay_hwnds, snapshot_windows,
 };
-use window_switcher::{restore_focus, switch_to_window};
+use window_switcher::{restore_focus, switch_to_snapshot_window};
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -938,6 +939,7 @@ unsafe fn activate_overlay(app: &mut AppState) {
         app.overlay_manager.all_hwnds(),
         &mon_clone,
         &app.mru_tracker,
+        &glazewm::managed_windows(),
     );
     refresh_quick_tags(&mut app.window_snapshot, &app.config.quick_tags, &mut app.session_tags);
     let page_size = app.overlay_manager.page_size_for(app.config.grid_padding);
@@ -1013,6 +1015,8 @@ unsafe fn activate_label_mode(app: &mut AppState) {
         app.overlay_manager.all_hwnds(),
         &mon_clone,
         &app.mru_tracker,
+        // Label mode only labels windows that are on screen.
+        &[],
     );
     refresh_quick_tags(&mut raw_snapshot, &app.config.quick_tags, &mut app.session_tags);
 
@@ -1244,6 +1248,12 @@ unsafe fn handle_overlay_key(vk_code: u32) {
                 .begin_hide(&mut app.overlay_state, Some(target));
             app.previous_foreground = None;
         }
+        // Moving a window on a hidden GlazeWM workspace would be invisible: ignore.
+        KeyAction::MoveToMonitor { hwnd: target, .. }
+            if app
+                .window_snapshot
+                .iter()
+                .any(|w| w.hwnd == target && w.glaze_id.is_some()) => {}
         KeyAction::MoveToMonitor {
             hwnd: target,
             monitor_index,
@@ -1362,7 +1372,7 @@ unsafe fn handle_fade_timer(app: &mut AppState) {
                 // Calling hide_windows() first would transfer the foreground back to the
                 // previous window, causing SetForegroundWindow to fail for the target.
                 if let Some(target) = switch_target {
-                    let _ = switch_to_window(target);
+                    switch_to_snapshot_window(target, &app.window_snapshot);
                 }
                 app.overlay_manager.hide_windows();
                 app.overlay_state = OverlayState::Hidden;
