@@ -86,6 +86,7 @@ pub struct DrawState {
     pub slider_values: [f32; 6],
     pub direct_switch: bool,
     pub launch_at_startup: bool,
+    pub glazewm_integration: bool,
     pub label_overlap_strategy: LabelOverlapStrategy,
 }
 
@@ -111,6 +112,7 @@ pub struct ControlRects {
     pub move_modifier_buttons: [RECT; 4],
     pub direct_switch_toggle: RECT,
     pub launch_at_startup_toggle: RECT,
+    pub glazewm_toggle: RECT,
     /// Track rects for the 6 sliders (overlay_opacity, background_opacity,
     /// fade_duration_ms, grid_padding, label_font_size, title_font_size)
     pub slider_tracks: [RECT; 6],
@@ -716,8 +718,8 @@ impl SettingsRenderer {
         rects
     }
 
-    /// Behavior page: direct-switch and launch-at-startup toggles, plus the
-    /// label-mode overlap strategy picker.
+    /// Behavior page: direct-switch, launch-at-startup and GlazeWM integration
+    /// toggles, plus the label-mode overlap strategy picker.
     fn draw_behavior_page(
         &self,
         state: &DrawState,
@@ -754,12 +756,24 @@ impl SettingsRenderer {
         rects.launch_at_startup_toggle = las_rect;
         self.draw_toggle(&las_rect, state.launch_at_startup);
 
+        // GlazeWM integration toggle (y=130)
+        let gwm_y = 130.0_f32;
+        self.draw_label(content_left, label_col_width, gwm_y + 5.0, "GlazeWM integration");
+        let gwm_rect = RECT {
+            left: (content_right - 60.0) as i32,
+            top: gwm_y as i32,
+            right: content_right as i32,
+            bottom: (gwm_y + 24.0) as i32,
+        };
+        rects.glazewm_toggle = gwm_rect;
+        self.draw_toggle(&gwm_rect, state.glazewm_integration);
+
         // ---- LABEL MODE ----
-        let lm_y = 140.0_f32;
+        let lm_y = 180.0_f32;
         self.draw_section(content_left, content_right, lm_y, "LABEL MODE");
 
-        // Label overlap strategy: AutoNudge / VisibleRegion (y=170)
-        let lon_y = 170.0_f32;
+        // Label overlap strategy: AutoNudge / VisibleRegion (y=210)
+        let lon_y = 210.0_f32;
         self.draw_label(content_left, label_col_width, lon_y + 5.0, "Label overlap");
         let opt_w = 130.0_f32;
         let opt_h = 28.0_f32;

@@ -935,11 +935,16 @@ unsafe fn activate_overlay(app: &mut AppState) {
     app.session_tags.release_closed();
 
     let mon_clone = app.overlay_manager.monitors.clone();
+    let managed = if app.config.glazewm_integration {
+        glazewm::managed_windows()
+    } else {
+        Vec::new()
+    };
     app.window_snapshot = snapshot_windows(
         app.overlay_manager.all_hwnds(),
         &mon_clone,
         &app.mru_tracker,
-        &glazewm::managed_windows(),
+        &managed,
     );
     refresh_quick_tags(&mut app.window_snapshot, &app.config.quick_tags, &mut app.session_tags);
     let page_size = app.overlay_manager.page_size_for(app.config.grid_padding);

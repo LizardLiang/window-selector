@@ -105,6 +105,8 @@ pub struct SettingsPanelManager {
     direct_switch: bool,
     /// Cached launch_at_startup state for the toggle.
     launch_at_startup: bool,
+    /// Cached glazewm_integration state for the toggle.
+    glazewm_integration: bool,
     /// Cached label overlap strategy.
     label_overlap_strategy: LabelOverlapStrategy,
     /// Cached slider values (populated from config on open).
@@ -127,6 +129,7 @@ impl SettingsPanelManager {
             current_page: SettingsPage::default(),
             direct_switch: false,
             launch_at_startup: false,
+            glazewm_integration: false,
             label_overlap_strategy: LabelOverlapStrategy::AutoNudge,
             slider_values: [220.0, 0.86, 150.0, 16.0, 18.0, 13.0],
         }
@@ -310,6 +313,7 @@ impl SettingsPanelManager {
             let app = &*app_ptr;
             self.direct_switch = app.config.direct_switch;
             self.launch_at_startup = crate::startup::get_launch_at_startup();
+            self.glazewm_integration = app.config.glazewm_integration;
             self.label_overlap_strategy = app.config.label_overlap_strategy;
             self.slider_values = [
                 app.config.overlay_opacity as f32,
@@ -365,6 +369,7 @@ impl SettingsPanelManager {
             slider_values: self.slider_values,
             direct_switch: self.direct_switch,
             launch_at_startup: self.launch_at_startup,
+            glazewm_integration: self.glazewm_integration,
             label_overlap_strategy: self.label_overlap_strategy,
         }
     }
@@ -442,6 +447,12 @@ impl SettingsPanelManager {
             // Check launch_at_startup toggle
             if PtInRect(&rects.launch_at_startup_toggle, pt).as_bool() {
                 self.toggle_launch_at_startup();
+                return;
+            }
+
+            // Check glazewm_integration toggle
+            if PtInRect(&rects.glazewm_toggle, pt).as_bool() {
+                self.toggle_glazewm_integration();
                 return;
             }
 
@@ -578,6 +589,23 @@ impl SettingsPanelManager {
                 Err(e) => {
                     tracing::error!("set_launch_at_startup({}) failed: {:?}", new_val, e);
                 }
+            }
+        }
+        self.invalidate();
+    }
+
+    /// Toggle glazewm_integration and save.
+    fn toggle_glazewm_integration(&mut self) {
+        let app_ptr = crate::get_app_state_pub();
+        if app_ptr.is_null() {
+            return;
+        }
+        unsafe {
+            let app = &mut *app_ptr;
+            app.config.glazewm_integration = !app.config.glazewm_integration;
+            self.glazewm_integration = app.config.glazewm_integration;
+            if let Err(e) = AppConfig::save(&app.config_dir, &app.config) {
+                tracing::error!("Failed to save config after glazewm_integration toggle: {}", e);
             }
         }
         self.invalidate();

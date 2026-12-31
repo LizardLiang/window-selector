@@ -203,6 +203,10 @@ pub struct AppConfig {
     /// first launch. Set to true right after that first auto-open.
     #[serde(default)]
     pub guide_shown: bool,
+    /// When true, the overlay also lists windows on hidden GlazeWM workspaces.
+    /// When false (default), GlazeWM is never contacted.
+    #[serde(default)]
+    pub glazewm_integration: bool,
 }
 
 impl Default for AppConfig {
@@ -229,6 +233,7 @@ impl Default for AppConfig {
             tag_modifier: default_tag_modifier(),
             move_modifier: default_move_modifier(),
             guide_shown: false,
+            glazewm_integration: false,
         }
     }
 }
@@ -407,6 +412,7 @@ mod tests {
             tag_modifier: ActionModifier::Alt,
             move_modifier: ActionModifier::Win,
             guide_shown: true,
+            glazewm_integration: true,
         };
         AppConfig::save(&dir, &original).expect("save should succeed");
         let loaded = AppConfig::load(&dir).expect("load should succeed");
@@ -428,6 +434,7 @@ mod tests {
         assert_eq!(loaded.tag_modifier, original.tag_modifier);
         assert_eq!(loaded.move_modifier, original.move_modifier);
         assert_eq!(loaded.guide_shown, original.guide_shown);
+        assert_eq!(loaded.glazewm_integration, original.glazewm_integration);
         // Cleanup
         let _ = fs::remove_dir_all(&dir);
     }
@@ -487,6 +494,7 @@ mod tests {
         assert_eq!(config.tag_modifier, ActionModifier::Ctrl);
         assert_eq!(config.move_modifier, ActionModifier::Shift);
         assert!(!config.guide_shown);
+        assert!(!config.glazewm_integration);
     }
 
     #[test]
