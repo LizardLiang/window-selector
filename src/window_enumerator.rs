@@ -1,4 +1,5 @@
 use crate::config::QuickTagEntry;
+use crate::glazewm::ManagedWindow;
 use crate::mru_tracker::MruTracker;
 use crate::state::SessionTags;
 use crate::window_info::WindowInfo;
@@ -24,7 +25,9 @@ pub fn register_overlay_hwnds(hwnds: Vec<HWND>) {
     }
 }
 
-struct EnumContext {
+struct EnumContext<'a> {
+    /// Cloaked windows are included only if listed here.
+    managed: &'a [ManagedWindow],
     windows: Vec<WindowInfo>,
     monitors: Vec<crate::monitor::MonitorInfo>,
 }
@@ -37,8 +40,10 @@ struct EnumContext {
 pub fn enumerate_windows(
     own_hwnds: &[HWND],
     monitors: &[crate::monitor::MonitorInfo],
+    managed: &[ManagedWindow],
 ) -> Vec<WindowInfo> {
     let mut ctx = EnumContext {
+        managed,
         windows: Vec::new(),
         monitors: monitors.to_vec(),
     };
@@ -67,7 +72,8 @@ pub fn enumerate_windows(
 /// Checks shared across both `enum_windows_callback` and `z_order_callback`:
 /// - Shell window
 /// - Invisible windows
-/// - Cloaked windows (e.g. UWP apps on inactive virtual desktops)
+///
+/// Cloaked windows are checked separately with `is_cloaked`.
 ///
 /// SAFETY: Calls Win32 APIs. Caller must ensure `hwnd` is a valid handle.
 unsafe fn should_skip_window(hwnd: HWND) -> bool {
@@ -81,7 +87,14 @@ unsafe fn should_skip_window(hwnd: HWND) -> bool {
         return true;
     }
 
-    // Skip cloaked windows (e.g. UWP apps on inactive virtual desktops)
+    false
+}
+
+/// Cloaked windows are not on screen (e.g. UWP apps on inactive virtual
+/// desktops, or windows on hidden GlazeWM workspaces).
+///
+/// SAFETY: Calls Win32 APIs. Caller must ensure `hwnd` is a valid handle.
+unsafe fn is_cloaked(hwnd: HWND) -> bool {
     let mut cloaked: u32 = 0;
     let _ = DwmGetWindowAttribute(
         hwnd,
@@ -89,11 +102,7 @@ unsafe fn should_skip_window(hwnd: HWND) -> bool {
         &mut cloaked as *mut u32 as *mut std::ffi::c_void,
         std::mem::size_of::<u32>() as u32,
     );
-    if cloaked != 0 {
-        return true;
-    }
-
-    false
+    cloaked != 0
 }
 
 unsafe extern "system" fn enum_windows_callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
@@ -101,6 +110,15 @@ unsafe extern "system" fn enum_windows_callback(hwnd: HWND, lparam: LPARAM) -> B
 
     if should_skip_window(hwnd) {
         return BOOL(1);
+    }
+
+    // Skip cloaked windows unless GlazeWM manages them
+    let mut glaze_id = None;
+    if is_cloaked(hwnd) {
+        match ctx.managed.iter().find(|m| m.handle == hwnd.0 as isize) {
+            Some(m) => glaze_id = Some(m.id.clone()),
+            None => return BOOL(1),
+        }
     }
 
     // Skip windows with no title
@@ -170,6 +188,7 @@ unsafe extern "system" fn enum_windows_callback(hwnd: HWND, lparam: LPARAM) -> B
 
     ctx.windows.push(WindowInfo {
         exe_path,
+        glaze_id,
         ..WindowInfo::new(hwnd, title, is_minimized, monitor_index)
     });
 
@@ -181,8 +200,9 @@ pub fn snapshot_windows(
     own_hwnds: &[HWND],
     monitors: &[crate::monitor::MonitorInfo],
     mru_tracker: &MruTracker,
+    managed: &[ManagedWindow],
 ) -> Vec<WindowInfo> {
-    let mut windows = enumerate_windows(own_hwnds, monitors);
+    let mut windows = enumerate_windows(own_hwnds, monitors, managed);
 
     // Sort by MRU order
     mru_tracker.sort_by_mru(&mut windows);
@@ -548,7 +568,7 @@ pub(crate) struct ZOrderEntry {
 unsafe extern "system" fn z_order_callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let entries = &mut *(lparam.0 as *mut Vec<ZOrderEntry>);
 
-    if should_skip_window(hwnd) {
+    if should_skip_window(hwnd) || is_cloaked(hwnd) {
         return BOOL(1);
     }
 

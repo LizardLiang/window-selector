@@ -16,6 +16,8 @@ pub struct WindowInfo {
     /// Avoids sending WM_GETICON on every WM_PAINT repaint.
     /// Do NOT call DestroyIcon on this — the handle is owned by the target process.
     pub icon: Option<HICON>,
+    /// GlazeWM container id; set only for windows GlazeWM had cloaked.
+    pub glaze_id: Option<String>,
 }
 
 impl WindowInfo {
@@ -29,6 +31,7 @@ impl WindowInfo {
             letter: None,
             number_tag: None,
             icon: None,
+            glaze_id: None,
         }
     }
 }

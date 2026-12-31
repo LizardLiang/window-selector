@@ -1,3 +1,4 @@
+use crate::window_info::WindowInfo;
 use std::time::Instant;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
@@ -104,6 +105,24 @@ pub fn switch_to_window(hwnd: HWND) -> windows::core::Result<()> {
     }
 
     Ok(())
+}
+
+/// Switch to `hwnd`, going through GlazeWM if its snapshot entry was cloaked.
+/// Returns `true` when GlazeWM did the switch; the caller must then leave the
+/// window alone. Falls back to `switch_to_window` otherwise.
+pub fn switch_to_snapshot_window(hwnd: HWND, windows: &[WindowInfo]) -> bool {
+    let glaze_id = windows
+        .iter()
+        .find(|w| w.hwnd == hwnd)
+        .and_then(|w| w.glaze_id.as_deref());
+    if let Some(id) = glaze_id {
+        if crate::glazewm::focus(id, unsafe { IsIconic(hwnd).as_bool() }) {
+            return true;
+        }
+        tracing::warn!("GlazeWM focus failed for HWND {:?}", hwnd);
+    }
+    let _ = switch_to_window(hwnd);
+    false
 }
 
 /// Restore focus to a previously-active window (e.g., on dismiss without switching).
